@@ -2,14 +2,16 @@ import { useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
 import { addMember, groupDeleted, memberRemoved } from '../features/groupsSlice.js'
+import { formatMoney } from '../lib/money.js'
 import PersonForm from './PersonForm.jsx'
-import { Button, ConfirmModal } from './ui.jsx'
+import { Button, ConfirmModal, Modal } from './ui.jsx'
 
 export default function MembersPanel({ group, net, nameOf, me }) {
   const dispatch = useDispatch()
   const navigate = useNavigate()
   const users = useSelector((s) => s.users.entities)
   const [adding, setAdding] = useState(false)
+  const [blocked, setBlocked] = useState(null) // member who can't be removed yet
   const [confirming, setConfirming] = useState(false)
   const isCreator = group.createdBy === me
 
@@ -17,6 +19,10 @@ export default function MembersPanel({ group, net, nameOf, me }) {
     const problem = dispatch(addMember(group.id, person))
     if (!problem) setAdding(false)
     return problem
+  }
+  const remove = (id) => {
+    if ((net[id] ?? 0) !== 0) setBlocked(id)
+    else dispatch(memberRemoved({ groupId: group.id, userId: id }))
   }
   const leave = () => {
     dispatch(memberRemoved({ groupId: group.id, userId: me }))
@@ -34,12 +40,15 @@ export default function MembersPanel({ group, net, nameOf, me }) {
         {group.memberIds.map((id) => (
           <li key={id} className="flex min-h-12 items-center justify-between gap-3">
             <span className="min-w-0 truncate"><span className="font-semibold">{nameOf(id)}</span> <span className="text-muted">{users[id].email}</span></span>
-            {isCreator && id !== me && (net[id] ?? 0) === 0 && (
-              <Button variant="quiet" aria-label={`Remove ${nameOf(id)}`} onClick={() => dispatch(memberRemoved({ groupId: group.id, userId: id }))}>Remove</Button>
+            {isCreator && id !== me && (
+              <Button variant="quiet" aria-label={`Remove ${nameOf(id)}`} onClick={() => remove(id)}>Remove</Button>
             )}
           </li>
         ))}
       </ul>
+      {!isCreator && (
+        <p className="mt-3 text-base text-muted">Only {nameOf(group.createdBy, true)}, who created this group, can remove members.</p>
+      )}
       <p className="mt-4">
         Group code: <strong className="font-semibold tracking-wider select-all">{group.code}</strong>
         <span className="block text-base text-muted">Others who use this browser can enter it to join.</span>
@@ -51,6 +60,16 @@ export default function MembersPanel({ group, net, nameOf, me }) {
             ? <Button variant="quiet" className="-ml-2" onClick={leave}>Leave group</Button>
             : <p className="text-base text-muted">You can leave once your balance is settled.</p>}
       </div>
+      {blocked && (
+        <Modal title={`Settle ${nameOf(blocked)}’s balance first`} onClose={() => setBlocked(null)}>
+          <p>
+            {nameOf(blocked)} {net[blocked] < 0 ? 'owes' : 'is owed'}{' '}
+            <strong>{formatMoney(Math.abs(net[blocked] ?? 0), group.currency)}</strong> in this group. Settle every payment
+            with their name under “Who pays whom”, then remove them.
+          </p>
+          <div className="mt-6 flex justify-end"><Button onClick={() => setBlocked(null)}>OK</Button></div>
+        </Modal>
+      )}
       {confirming && (
         <ConfirmModal
           title={`Delete ${group.name}?`}
